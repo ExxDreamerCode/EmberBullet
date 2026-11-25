@@ -79,7 +79,7 @@ checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 [[package]]
 name = "bullet-compiler"
 version = "0.1.0"
-source = "git+https://github.com/jw1912/bullet?rev=5d70177680437b7c0ddf958bd4722d95afa78b0c#5d70177680437b7c0ddf958bd4722d95afa78b0c"
+source = "git+https://github.com/ExxDreamerCode/bullet?branch=feature%2Ffake-quantisation#15a2ff845a5af39330ad474e28e7adc835413064"
 dependencies = [
  "half",
 ]
@@ -87,7 +87,7 @@ dependencies = [
 [[package]]
 name = "bullet-gpu"
 version = "0.1.0"
-source = "git+https://github.com/jw1912/bullet?rev=5d70177680437b7c0ddf958bd4722d95afa78b0c#5d70177680437b7c0ddf958bd4722d95afa78b0c"
+source = "git+https://github.com/ExxDreamerCode/bullet?branch=feature%2Ffake-quantisation#15a2ff845a5af39330ad474e28e7adc835413064"
 dependencies = [
  "bullet-compiler",
 ]
@@ -95,7 +95,7 @@ dependencies = [
 [[package]]
 name = "bullet-trainer"
 version = "0.1.0"
-source = "git+https://github.com/jw1912/bullet?rev=5d70177680437b7c0ddf958bd4722d95afa78b0c#5d70177680437b7c0ddf958bd4722d95afa78b0c"
+source = "git+https://github.com/ExxDreamerCode/bullet?branch=feature%2Ffake-quantisation#15a2ff845a5af39330ad474e28e7adc835413064"
 dependencies = [
  "bullet-compiler",
  "bullet-gpu",
@@ -106,7 +106,7 @@ dependencies = [
 [[package]]
 name = "bullet_lib"
 version = "1.0.0"
-source = "git+https://github.com/jw1912/bullet?rev=5d70177680437b7c0ddf958bd4722d95afa78b0c#5d70177680437b7c0ddf958bd4722d95afa78b0c"
+source = "git+https://github.com/ExxDreamerCode/bullet?branch=feature%2Ffake-quantisation#15a2ff845a5af39330ad474e28e7adc835413064"
 dependencies = [
  "bullet-compiler",
  "bullet-gpu",
