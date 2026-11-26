@@ -196,12 +196,12 @@ pub fn build_model() -> EmberModel {
     let (stm_w_lo, stm_w_hi, stm_psqt) = stm;
     let (ntm_w_lo, ntm_w_hi, ntm_psqt) = ntm;
 
-    let stm_w_lo = stm_w_lo.quantize_activations(256.0);
-    let stm_w_hi = stm_w_hi.quantize_activations(256.0);
-    let stm_psqt = stm_psqt.quantize_activations(256.0);
-    let ntm_w_lo = ntm_w_lo.quantize_activations(256.0);
-    let ntm_w_hi = ntm_w_hi.quantize_activations(256.0);
-    let ntm_psqt = ntm_psqt.quantize_activations(256.0);
+    let stm_w_lo = stm_w_lo.faux_quantise(256.0, false);
+    let stm_w_hi = stm_w_hi.faux_quantise(256.0, false);
+    let stm_psqt = stm_psqt.faux_quantise(256.0, false);
+    let ntm_w_lo = ntm_w_lo.faux_quantise(256.0, false);
+    let ntm_w_hi = ntm_w_hi.faux_quantise(256.0, false);
+    let ntm_psqt = ntm_psqt.faux_quantise(256.0, false);
 
     let us_b = us.broadcast_across_rows(512);
     let them_b = (1.0 - us).broadcast_across_rows(512);
@@ -232,10 +232,10 @@ pub fn build_model() -> EmberModel {
     let (l1w_init, l1b_init) = stacked_init(L1, L2, false);
     let l1w = builder.new_weights("l1w", (NUM_BUCKETS * L2, L1), l1w_init);
     let l1b = builder.new_weights("l1b", (NUM_BUCKETS * L2, 1), l1b_init);
-    let l1w = l1w.quantize_weights(128.0);
-    let l1b = l1b.quantize_weights(16384.0);
+    let l1w = l1w.faux_quantise(128.0, true);
+    let l1b = l1b.faux_quantise(16384.0, true);
     let l1_all = l1w.matmul(x) + l1b;
-    let l1_pre = l1_all.select(buckets).quantize_activations(128.0);
+    let l1_pre = l1_all.select(buckets).faux_quantise(128.0, false);
 
     let skip_30 = l1_all.select(skip_idx_30);
     let skip_31 = l1_all.select(skip_idx_31);
@@ -243,26 +243,26 @@ pub fn build_model() -> EmberModel {
 
     let l1_sqr = (l1_pre * l1_pre).min(127.0 / 128.0).max(0.0);
     let l1_crelu = l1_pre.crelu().min(127.0 / 128.0).max(0.0);
-    let h1 = l1_sqr.concat(l1_crelu).quantize_activations(128.0);
+    let h1 = l1_sqr.concat(l1_crelu).faux_quantise(128.0, false);
 
     let (l2w_init, l2b_init) = stacked_init(L2 * 2, L3, false);
     let l2w = builder.new_weights("l2w", (NUM_BUCKETS * L3, L2 * 2), l2w_init);
     let l2b = builder.new_weights("l2b", (NUM_BUCKETS * L3, 1), l2b_init);
-    let l2w = l2w.quantize_weights(64.0);
-    let l2b = l2b.quantize_weights(8192.0);
+    let l2w = l2w.faux_quantise(64.0, true);
+    let l2b = l2b.faux_quantise(8192.0, true);
     let l2_pre = (l2w.matmul(h1) + l2b)
         .select(buckets)
-        .quantize_activations(128.0);
+        .faux_quantise(128.0, false);
     let l2_sqr = (l2_pre * l2_pre).min(127.0 / 128.0).max(0.0);
     let l2_crelu = l2_pre.crelu().min(127.0 / 128.0).max(0.0);
-    let h2 = l2_sqr.concat(l2_crelu).quantize_activations(128.0);
+    let h2 = l2_sqr.concat(l2_crelu).faux_quantise(128.0, false);
 
     let l3_input = h1.concat(h2);
     let (outw_init, _outb_init) = stacked_init(L2 * 2 + L2 * 2, OUT_SIZE, true);
     let outw = builder.new_weights("outw", (NUM_BUCKETS * OUT_SIZE, L2 * 2 + L2 * 2), outw_init);
     let outb = builder.new_weights("outb", (NUM_BUCKETS * OUT_SIZE, 1), InitSettings::Zeroed);
-    let outw = outw.quantize_weights(128.0);
-    let outb = outb.quantize_weights(16384.0);
+    let outw = outw.faux_quantise(128.0, true);
+    let outb = outb.faux_quantise(16384.0, true);
     let mut out_pre = (outw.matmul(l3_input) + outb).select(buckets);
     out_pre = out_pre + skip;
 
@@ -301,15 +301,15 @@ fn ft_forward<'a>(
     b_hi: &ModelNode<'a>,
     b_psqt: &ModelNode<'a>,
 ) -> (ModelNode<'a>, ModelNode<'a>, ModelNode<'a>) {
-    let wt_lo = wt_lo.quantize_weights(256.0);
-    let wt_hi = wt_hi.quantize_weights(256.0);
-    let wh_lo = wh_lo.quantize_weights(256.0);
-    let wh_hi = wh_hi.quantize_weights(256.0);
-    let wt_psqt = wt_psqt.quantize_weights(9600.0);
-    let wh_psqt = wh_psqt.quantize_weights(9600.0);
-    let b_lo = b_lo.quantize_weights(256.0);
-    let b_hi = b_hi.quantize_weights(256.0);
-    let b_psqt = b_psqt.quantize_weights(256.0);
+    let wt_lo = wt_lo.faux_quantise(256.0, true);
+    let wt_hi = wt_hi.faux_quantise(256.0, true);
+    let wh_lo = wh_lo.faux_quantise(256.0, true);
+    let wh_hi = wh_hi.faux_quantise(256.0, true);
+    let wt_psqt = wt_psqt.faux_quantise(9600.0, true);
+    let wh_psqt = wh_psqt.faux_quantise(9600.0, true);
+    let b_lo = b_lo.faux_quantise(256.0, true);
+    let b_hi = b_hi.faux_quantise(256.0, true);
+    let b_psqt = b_psqt.faux_quantise(256.0, true);
 
     let w_lo = wt_lo.sparse_matmul(t_inp) + wh_lo.sparse_matmul(h_inp) + b_lo;
     let w_hi = wt_hi.sparse_matmul(t_inp) + wh_hi.sparse_matmul(h_inp) + b_hi;
