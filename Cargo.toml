@@ -4,7 +4,6 @@ version = "0.1.0"
 edition = "2024"
 description = "Trains Ember's NNUE v2 architecture with the bullet library and exports networks into Ember's V2 container format."
 license = "MIT"
-repository = "https://github.com/jw1912/bullet"
 default-run = "ember-bullet-v2-trainer"
 
 [dependencies]
