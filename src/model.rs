@@ -269,8 +269,12 @@ pub fn build_model() -> EmberModel {
     let output = out_pre + psqt_term;
 
     let cp = output * 600.0;
-    let qf = ((cp - 270.0) / 340.0).sigmoid();
-    let pf = ((score - 270.0) / 380.0).sigmoid();
+    let q = ((cp - 270.0) / 340.0).sigmoid();
+    let qm = ((-270.0 - cp) / 340.0).sigmoid();
+    let qf = (q + (1.0 - qm)) * 0.5;
+    let s = ((score - 270.0) / 380.0).sigmoid();
+    let sm = ((-270.0 - score) / 380.0).sigmoid();
+    let pf = (s + (1.0 - sm)) * 0.5;
     let pt = lambda * pf + (1.0 - lambda) * outcome;
     let loss = (pt - qf).abs_pow(2.5).reduce_sum_batch();
 
