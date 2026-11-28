@@ -3,7 +3,8 @@ use bullet_trainer::model::{ModelInputs, ModelInputsMapper};
 use bullet_trainer::optimiser::{
     Optimiser,
     clip::{WeightClipping, WeightClippingParams},
-    ranger::{Ranger, RangerParams},
+    ranger::{RangerLookahead, RangerLookaheadParams},
+    rangerlite::{RangerLite, RangerLiteParams},
     utils::Placement,
 };
 use bullet_trainer::reader::ReadMapLoader;
@@ -50,13 +51,30 @@ fn remap_tablebase_score(score: i16) -> f32 {
     }
 }
 
-fn ranger_params(min_weight: f32, max_weight: f32) -> RangerParams {
-    RangerParams {
-        decay: 0.0,
-        beta1: 0.9,
-        beta2: 0.999,
-        min_weight,
-        max_weight,
+type EmberOptimiser = Optimiser<Gpu, WeightClipping<Gpu, RangerLookahead<Gpu, RangerLite<Gpu>>>>;
+
+fn rangerlite_params(
+    min_weight: f32,
+    max_weight: f32,
+    norm_divisor: usize,
+    norm_scopes: usize,
+    norm_by_row: bool,
+    norm_elem_per_scope: usize,
+) -> RangerLookaheadParams<RangerLiteParams> {
+    RangerLookaheadParams {
+        inner: RangerLiteParams {
+            decay: 0.0,
+            beta1: 0.9,
+            beta2: 0.999,
+            eps: 1e-7,
+            clip: Some((min_weight, max_weight)),
+            pnm_momentum: 1.0,
+            normloss_factor: 1e-4,
+            norm_divisor,
+            norm_scopes,
+            norm_by_row,
+            norm_elem_per_scope,
+        },
         alpha: 0.5,
         k: 5,
     }
@@ -346,12 +364,12 @@ pub fn run_train(cfg: TrainConfig) -> Result<()> {
     let device = bullet_gpu::runtime::Device::<Gpu>::new(0)
         .map_err(|e| anyhow::anyhow!("device init: {e:?}"))?;
 
-    let mut optimiser: Optimiser<Gpu, WeightClipping<Gpu, Ranger<Gpu>>> = Optimiser::new(
+    let mut optimiser: EmberOptimiser = Optimiser::new(
         definition,
         weights,
         device,
         WeightClippingParams {
-            inner: ranger_params(-1.98, 1.98),
+            inner: rangerlite_params(-1.98, 1.98, 1032, 60720, false, 1032),
             placement: Placement::After,
             min: -1.98,
             max: 1.98,
@@ -359,25 +377,43 @@ pub fn run_train(cfg: TrainConfig) -> Result<()> {
     )
     .map_err(|e| anyhow::anyhow!("optimiser init: {e:?}"))?;
 
-    let set_clip_ranges = |optimiser: &mut Optimiser<Gpu, WeightClipping<Gpu, Ranger<Gpu>>>| {
-        let clipped: [(&str, f32, f32); 11] = [
-            ("ft_wt", -CLIP_FT_WEIGHT, CLIP_FT_WEIGHT),
-            ("ft_b", -CLIP_FT_BIAS, CLIP_FT_BIAS),
-            ("ft_wh", -CLIP_FT_WEIGHT_I16, CLIP_FT_WEIGHT_I16),
-            ("ft_wt_psqt", -1000.0, 1000.0),
-            ("ft_wh_psqt", -1000.0, 1000.0),
-            ("l1w", -CLIP_L1_WEIGHT, CLIP_L1_WEIGHT),
-            ("l1b", -100.0, 100.0),
-            ("l2w", -CLIP_L2_WEIGHT, CLIP_L2_WEIGHT),
-            ("l2b", -100.0, 100.0),
-            ("outw", -CLIP_OUT_WEIGHT, CLIP_OUT_WEIGHT),
-            ("outb", -100.0, 100.0),
+    optimiser.set_grad_clip(Some(2.0));
+
+    let set_clip_ranges = |optimiser: &mut EmberOptimiser| {
+        let clipped: [(&str, f32, f32, usize, usize, bool, usize); 11] = [
+            (
+                "ft_wt",
+                -CLIP_FT_WEIGHT,
+                CLIP_FT_WEIGHT,
+                1032,
+                60720,
+                false,
+                1032,
+            ),
+            ("ft_b", -CLIP_FT_BIAS, CLIP_FT_BIAS, 1032, 1, false, 1032),
+            (
+                "ft_wh",
+                -CLIP_FT_WEIGHT_I16,
+                CLIP_FT_WEIGHT_I16,
+                1032,
+                22528,
+                false,
+                1032,
+            ),
+            ("ft_wt_psqt", -1000.0, 1000.0, 8, 60720, false, 8),
+            ("ft_wh_psqt", -1000.0, 1000.0, 8, 22528, false, 8),
+            ("l1w", -CLIP_L1_WEIGHT, CLIP_L1_WEIGHT, 256, 256, true, 1024),
+            ("l1b", -100.0, 100.0, 32, 8, false, 32),
+            ("l2w", -CLIP_L2_WEIGHT, CLIP_L2_WEIGHT, 256, 256, true, 64),
+            ("l2b", -100.0, 100.0, 32, 8, false, 32),
+            ("outw", -CLIP_OUT_WEIGHT, CLIP_OUT_WEIGHT, 8, 8, true, 128),
+            ("outb", -100.0, 100.0, 1, 8, false, 1),
         ];
-        for (name, min, max) in clipped {
+        for (name, min, max, divisor, scopes, by_row, elems) in clipped {
             optimiser.set_params_for_weight(
                 name,
                 WeightClippingParams {
-                    inner: ranger_params(min, max),
+                    inner: rangerlite_params(min, max, divisor, scopes, by_row, elems),
                     placement: Placement::After,
                     min,
                     max,
