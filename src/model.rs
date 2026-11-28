@@ -198,10 +198,8 @@ pub fn build_model() -> EmberModel {
 
     let stm_w_lo = stm_w_lo.faux_quantise(256.0, false);
     let stm_w_hi = stm_w_hi.faux_quantise(256.0, false);
-    let stm_psqt = stm_psqt.faux_quantise(256.0, false);
     let ntm_w_lo = ntm_w_lo.faux_quantise(256.0, false);
     let ntm_w_hi = ntm_w_hi.faux_quantise(256.0, false);
-    let ntm_psqt = ntm_psqt.faux_quantise(256.0, false);
 
     let us_b = us.broadcast_across_rows(512);
     let them_b = (1.0 - us).broadcast_across_rows(512);
@@ -211,7 +209,7 @@ pub fn build_model() -> EmberModel {
     let stm_hi = (us_b * stm_w_hi + them_b * ntm_w_hi)
         .min(255.0 / 256.0)
         .max(0.0);
-    let ft_act_stm = stm_lo * stm_hi;
+    let ft_act_stm = (stm_lo * stm_hi).faux_quantise(128.0, false);
 
     let ntm_lo = (us_b * ntm_w_lo + them_b * stm_w_lo)
         .min(255.0 / 256.0)
@@ -219,7 +217,7 @@ pub fn build_model() -> EmberModel {
     let ntm_hi = (us_b * ntm_w_hi + them_b * stm_w_hi)
         .min(255.0 / 256.0)
         .max(0.0);
-    let ft_act_ntm = ntm_lo * ntm_hi;
+    let ft_act_ntm = (ntm_lo * ntm_hi).faux_quantise(128.0, false);
 
     let x = ft_act_stm.concat(ft_act_ntm);
 
@@ -235,27 +233,39 @@ pub fn build_model() -> EmberModel {
     let l1w = l1w.faux_quantise(128.0, true);
     let l1b = l1b.faux_quantise(16384.0, true);
     let l1_all = l1w.matmul(x) + l1b;
-    let l1_pre = l1_all.select(buckets).faux_quantise(128.0, false);
+    let l1_raw = l1_all.select(buckets);
 
     let skip_30 = l1_all.select(skip_idx_30);
     let skip_31 = l1_all.select(skip_idx_31);
     let skip = skip_30 - skip_31;
 
-    let l1_sqr = (l1_pre * l1_pre).min(127.0 / 128.0).max(0.0);
-    let l1_crelu = l1_pre.crelu().min(127.0 / 128.0).max(0.0);
-    let h1 = l1_sqr.concat(l1_crelu).faux_quantise(128.0, false);
+    let l1_sqr = (l1_raw * l1_raw)
+        .faux_quantise(128.0, false)
+        .min(127.0 / 128.0)
+        .max(0.0);
+    let l1_crelu = l1_raw
+        .crelu()
+        .faux_quantise(128.0, false)
+        .min(127.0 / 128.0)
+        .max(0.0);
+    let h1 = l1_sqr.concat(l1_crelu);
 
     let (l2w_init, l2b_init) = stacked_init(L2 * 2, L3, false);
     let l2w = builder.new_weights("l2w", (NUM_BUCKETS * L3, L2 * 2), l2w_init);
     let l2b = builder.new_weights("l2b", (NUM_BUCKETS * L3, 1), l2b_init);
     let l2w = l2w.faux_quantise(64.0, true);
     let l2b = l2b.faux_quantise(8192.0, true);
-    let l2_pre = (l2w.matmul(h1) + l2b)
-        .select(buckets)
-        .faux_quantise(128.0, false);
-    let l2_sqr = (l2_pre * l2_pre).min(127.0 / 128.0).max(0.0);
-    let l2_crelu = l2_pre.crelu().min(127.0 / 128.0).max(0.0);
-    let h2 = l2_sqr.concat(l2_crelu).faux_quantise(128.0, false);
+    let l2_raw = (l2w.matmul(h1) + l2b).select(buckets);
+    let l2_sqr = (l2_raw * l2_raw)
+        .faux_quantise(128.0, false)
+        .min(127.0 / 128.0)
+        .max(0.0);
+    let l2_crelu = l2_raw
+        .crelu()
+        .faux_quantise(128.0, false)
+        .min(127.0 / 128.0)
+        .max(0.0);
+    let h2 = l2_sqr.concat(l2_crelu);
 
     let l3_input = h1.concat(h2);
     let (outw_init, _outb_init) = stacked_init(L2 * 2 + L2 * 2, OUT_SIZE, true);
@@ -264,7 +274,7 @@ pub fn build_model() -> EmberModel {
     let outw = outw.faux_quantise(128.0, true);
     let outb = outb.faux_quantise(16384.0, true);
     let mut out_pre = (outw.matmul(l3_input) + outb).select(buckets);
-    out_pre = out_pre + skip;
+    out_pre = (out_pre + skip).faux_quantise(16384.0, false);
 
     let output = out_pre + psqt_term;
 
