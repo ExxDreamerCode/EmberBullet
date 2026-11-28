@@ -274,7 +274,7 @@ pub fn build_model() -> EmberModel {
     let outw = outw.faux_quantise(128.0, true);
     let outb = outb.faux_quantise(16384.0, true);
     let mut out_pre = (outw.matmul(l3_input) + outb).select(buckets);
-    out_pre = (out_pre + skip).faux_quantise(16384.0, false);
+    out_pre = out_pre + skip;
 
     let output = out_pre + psqt_term;
 
