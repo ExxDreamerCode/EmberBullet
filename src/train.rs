@@ -449,15 +449,23 @@ pub fn run_train(cfg: TrainConfig) -> Result<()> {
     let initial_lr = cfg.lr;
     let final_lr = cfg.final_lr;
     let lr_gamma = cfg.lr_gamma;
+    let warmup_batches = cfg.warmup_batches;
     let lr_schedule: Box<dyn Fn(Step) -> f32> = if lr_gamma > 0.0 {
-        Box::new(move |step: Step| initial_lr * lr_gamma.powi((step.superbatch() - 1) as i32))
+        Box::new(move |step: Step| {
+            let base = initial_lr * lr_gamma.powi((step.superbatch() - 1) as i32);
+            let warm = ((step.total_batches() + 1) as f32 / warmup_batches as f32).min(1.0);
+            base * warm
+        })
     } else {
         Box::new(move |step: Step| {
-            if end_superbatch <= 1 {
-                return initial_lr;
-            }
-            let t = (step.superbatch() - 1) as f32 / (end_superbatch - 1) as f32;
-            final_lr + (initial_lr - final_lr) * 0.5 * (1.0 + (std::f32::consts::PI * t).cos())
+            let base = if end_superbatch <= 1 {
+                initial_lr
+            } else {
+                let t = (step.superbatch() - 1) as f32 / (end_superbatch - 1) as f32;
+                final_lr + (initial_lr - final_lr) * 0.5 * (1.0 + (std::f32::consts::PI * t).cos())
+            };
+            let warm = ((step.total_batches() + 1) as f32 / warmup_batches as f32).min(1.0);
+            base * warm
         })
     };
 
@@ -465,7 +473,7 @@ pub fn run_train(cfg: TrainConfig) -> Result<()> {
         steps,
         lr_schedule,
         log_rate: 128,
-        track_grad_norms: true,
+        track_grad_norms: false,
     };
 
     let dataloader = make_loader(&cfg, threads, cfg.lambda);
@@ -479,28 +487,7 @@ pub fn run_train(cfg: TrainConfig) -> Result<()> {
         &mut optimiser,
         schedule,
         dataloader,
-        |optimiser, step, error| {
-            if step.total_batches().is_multiple_of(128) {
-                let guard = optimiser.cpu_weights().unwrap();
-                let mut sum = 0.0f64;
-                let mut n = 0usize;
-                for (name, stv) in guard.iter() {
-                    if name == "ft_wt" {
-                        if let bullet_compiler::tensor::TValue::F32(v) = &stv.values {
-                            sum = v.iter().take(200_000).map(|x| *x as f64).sum();
-                            n = v.len();
-                        }
-                    }
-                }
-                println!(
-                    "DBG batch {} loss {:.6} ft_wt_sum {:.6} ({} elems)",
-                    step.total_batches(),
-                    error,
-                    sum,
-                    n
-                );
-            }
-        },
+        |_, _, _| {},
         |optimiser, step| {
             let superbatch = step.superbatch();
             if superbatch % save_rate == 0 || superbatch == step.final_superbatch() {

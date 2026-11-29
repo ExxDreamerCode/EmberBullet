@@ -79,7 +79,7 @@ checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 [[package]]
 name = "bullet-compiler"
 version = "0.1.0"
-source = "git+https://github.com/ExxDreamerCode/bullet?branch=optimizer-parity#fad8a75660045020d1cb850f54c194b4f44430ca"
+source = "git+https://github.com/ExxDreamerCode/bullet?branch=optimizer-parity#30edd3faf8d0c498ac6f033100e1bfd5ddfe3fe0"
 dependencies = [
  "half",
 ]
@@ -87,7 +87,7 @@ dependencies = [
 [[package]]
 name = "bullet-gpu"
 version = "0.1.0"
-source = "git+https://github.com/ExxDreamerCode/bullet?branch=optimizer-parity#fad8a75660045020d1cb850f54c194b4f44430ca"
+source = "git+https://github.com/ExxDreamerCode/bullet?branch=optimizer-parity#30edd3faf8d0c498ac6f033100e1bfd5ddfe3fe0"
 dependencies = [
  "bullet-compiler",
 ]
@@ -95,7 +95,7 @@ dependencies = [
 [[package]]
 name = "bullet-trainer"
 version = "0.1.0"
-source = "git+https://github.com/ExxDreamerCode/bullet?branch=optimizer-parity#fad8a75660045020d1cb850f54c194b4f44430ca"
+source = "git+https://github.com/ExxDreamerCode/bullet?branch=optimizer-parity#30edd3faf8d0c498ac6f033100e1bfd5ddfe3fe0"
 dependencies = [
  "bullet-compiler",
  "bullet-gpu",
@@ -106,7 +106,7 @@ dependencies = [
 [[package]]
 name = "bullet_lib"
 version = "1.0.0"
-source = "git+https://github.com/ExxDreamerCode/bullet?branch=optimizer-parity#fad8a75660045020d1cb850f54c194b4f44430ca"
+source = "git+https://github.com/ExxDreamerCode/bullet?branch=optimizer-parity#30edd3faf8d0c498ac6f033100e1bfd5ddfe3fe0"
 dependencies = [
  "bullet-compiler",
  "bullet-gpu",
