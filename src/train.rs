@@ -377,7 +377,11 @@ pub fn run_train(cfg: TrainConfig) -> Result<()> {
     )
     .map_err(|e| anyhow::anyhow!("optimiser init: {e:?}"))?;
 
-    optimiser.set_grad_clip(if cfg.grad_clip > 0.0 { Some(cfg.grad_clip) } else { None });
+    optimiser.set_grad_clip(if cfg.grad_clip > 0.0 {
+        Some(cfg.grad_clip)
+    } else {
+        None
+    });
 
     let normloss_on = cfg.normloss != "off";
     let set_clip_ranges = |optimiser: &mut EmberOptimiser| {
@@ -461,7 +465,7 @@ pub fn run_train(cfg: TrainConfig) -> Result<()> {
         steps,
         lr_schedule,
         log_rate: 128,
-        track_grad_norms: false,
+        track_grad_norms: true,
     };
 
     let dataloader = make_loader(&cfg, threads, cfg.lambda);
