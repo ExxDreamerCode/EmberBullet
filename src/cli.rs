@@ -59,6 +59,9 @@ pub enum Commands {
         #[arg(long, default_value_t = 2000)]
         warmup_batches: usize,
 
+        #[arg(long, default_value_t = 0)]
+        overfit_steps: usize,
+
         #[arg(long, default_value = "on")]
         normloss: String,
 
@@ -101,6 +104,7 @@ pub fn run(cli: Cli) -> Result<()> {
             grad_clip,
             normloss,
             warmup_batches,
+            overfit_steps,
             threads,
             smoke,
         } => {
@@ -120,6 +124,7 @@ pub fn run(cli: Cli) -> Result<()> {
                 grad_clip,
                 normloss,
                 warmup_batches,
+                overfit_steps,
                 threads,
                 smoke,
             };
@@ -151,6 +156,7 @@ pub struct TrainConfig {
     pub grad_clip: f32,
     pub normloss: String,
     pub warmup_batches: usize,
+    pub overfit_steps: usize,
     pub threads: u8,
     pub smoke: bool,
 }

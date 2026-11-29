@@ -7,9 +7,12 @@ use bullet_trainer::optimiser::{
     rangerlite::{RangerLite, RangerLiteParams},
     utils::Placement,
 };
-use bullet_trainer::reader::ReadMapLoader;
-use bullet_trainer::run::{Step, TrainingSchedule, TrainingSteps, train};
+use bullet_trainer::reader::{DataReader, ReadMapLoader};
+use bullet_trainer::run::{
+    DataLoadingError, HostPool, PreparedBatchHost, Step, TrainingSchedule, TrainingSteps, train,
+};
 use sfbinpack::TrainingDataEntry;
+use std::sync::Arc;
 
 use crate::cli::TrainConfig;
 use crate::features::EmberCombinedFeatures;
@@ -219,7 +222,7 @@ fn make_train_filter() -> impl Fn(&TrainingDataEntry) -> bool + Send + Sync + 's
 
         if cfg.random_fen_skipping > 0 {
             let h = hash_entry(entry);
-            if h % cfg.random_fen_skipping as u64 == 0 {
+            if h.is_multiple_of(cfg.random_fen_skipping as u64) {
                 return false;
             }
         }
@@ -228,11 +231,53 @@ fn make_train_filter() -> impl Fn(&TrainingDataEntry) -> bool + Send + Sync + 's
     }
 }
 
-fn make_loader(
-    cfg: &TrainConfig,
-    threads: u8,
-    lambda: f32,
-) -> ReadMapLoader<BinpackReader, EmberPosition> {
+enum EmberLoader {
+    Normal(ReadMapLoader<BinpackReader, EmberPosition>),
+    Overfit(ReadMapLoader<OverfitReader, EmberPosition>),
+}
+
+impl bullet_trainer::run::DataLoader for EmberLoader {
+    fn map_batches<EG: bullet_gpu::runtime::Gpu, F: FnMut(PreparedBatchHost<EG>) -> bool>(
+        self,
+        pool: &Arc<HostPool<EG>>,
+        start: Step,
+        batch_size: usize,
+        f: F,
+    ) -> Result<(), DataLoadingError> {
+        match self {
+            EmberLoader::Normal(l) => l.map_batches(pool, start, batch_size, f),
+            EmberLoader::Overfit(l) => l.map_batches(pool, start, batch_size, f),
+        }
+    }
+}
+
+#[derive(Clone)]
+struct OverfitReader {
+    inner: BinpackReader,
+    batch_size: usize,
+    repeats: usize,
+}
+
+impl DataReader<EmberPosition> for OverfitReader {
+    fn read_chunks<F: FnMut(&[EmberPosition]) -> bool>(&self, skip_count: usize, mut f: F) {
+        let mut batch: Vec<EmberPosition> = Vec::with_capacity(self.batch_size);
+        self.inner.read_chunks(skip_count, |chunk| {
+            for pos in chunk {
+                if batch.len() < self.batch_size {
+                    batch.push(*pos);
+                }
+            }
+            batch.len() >= self.batch_size
+        });
+        for _ in 0..self.repeats {
+            if f(&batch) {
+                break;
+            }
+        }
+    }
+}
+
+fn make_loader(cfg: &TrainConfig, threads: u8, lambda: f32) -> EmberLoader {
     let inputs = ModelInputs::default()
         .add_sparse("ft_t_stm", (THREAT_DIMS, 1), MAX_ACTIVE_THREATS)
         .add_sparse("ft_t_ntm", (THREAT_DIMS, 1), MAX_ACTIVE_THREATS)
@@ -307,7 +352,15 @@ fn make_loader(
 
     let buffer_mb = 512;
     let reader = BinpackReader::new(&cfg.data, buffer_mb, threads as usize, make_train_filter());
-    ReadMapLoader::new(reader, mapper, threads)
+    if cfg.overfit_steps > 0 {
+        let overfit_reader = OverfitReader {
+            inner: reader,
+            batch_size: cfg.batch_size,
+            repeats: cfg.overfit_steps,
+        };
+        return EmberLoader::Overfit(ReadMapLoader::new(overfit_reader, mapper, threads));
+    }
+    EmberLoader::Normal(ReadMapLoader::new(reader, mapper, threads))
 }
 
 fn ensure_nnz(t_stm: usize, t_ntm: usize, h_stm: usize, h_ntm: usize) {
@@ -487,7 +540,12 @@ pub fn run_train(cfg: TrainConfig) -> Result<()> {
         &mut optimiser,
         schedule,
         dataloader,
-        |_, _, _| {},
+        |optimiser, step, error| {
+            if cfg.overfit_steps > 0 {
+                println!("OF batch {} loss {:.6}", step.total_batches(), error);
+            }
+            let _ = (optimiser, error);
+        },
         |optimiser, step| {
             let superbatch = step.superbatch();
             if superbatch % save_rate == 0 || superbatch == step.final_superbatch() {
