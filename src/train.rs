@@ -377,8 +377,9 @@ pub fn run_train(cfg: TrainConfig) -> Result<()> {
     )
     .map_err(|e| anyhow::anyhow!("optimiser init: {e:?}"))?;
 
-    optimiser.set_grad_clip(Some(2.0));
+    optimiser.set_grad_clip(if cfg.grad_clip > 0.0 { Some(cfg.grad_clip) } else { None });
 
+    let normloss_on = cfg.normloss != "off";
     let set_clip_ranges = |optimiser: &mut EmberOptimiser| {
         let clipped: [(&str, f32, f32, usize, usize, bool, usize); 11] = [
             (
@@ -410,6 +411,7 @@ pub fn run_train(cfg: TrainConfig) -> Result<()> {
             ("outb", -100.0, 100.0, 1, 8, false, 1),
         ];
         for (name, min, max, divisor, scopes, by_row, elems) in clipped {
+            let (scopes, elems) = if normloss_on { (scopes, elems) } else { (0, 0) };
             optimiser.set_params_for_weight(
                 name,
                 WeightClippingParams {

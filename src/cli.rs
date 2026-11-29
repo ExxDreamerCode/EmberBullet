@@ -53,6 +53,12 @@ pub enum Commands {
         #[arg(long, default_value_t = 1.0)]
         lambda: f32,
 
+        #[arg(long, default_value_t = 2.0)]
+        grad_clip: f32,
+
+        #[arg(long, default_value = "on")]
+        normloss: String,
+
         #[arg(long, default_value_t = 0)]
         threads: u8,
 
@@ -89,6 +95,8 @@ pub fn run(cli: Cli) -> Result<()> {
             out_dir,
             load_checkpoint,
             lambda,
+            grad_clip,
+            normloss,
             threads,
             smoke,
         } => {
@@ -105,6 +113,8 @@ pub fn run(cli: Cli) -> Result<()> {
                 out_dir: out_dir.to_string_lossy().into_owned(),
                 load_checkpoint: load_checkpoint.map(|p| p.to_string_lossy().into_owned()),
                 lambda,
+                grad_clip,
+                normloss,
                 threads,
                 smoke,
             };
@@ -133,6 +143,8 @@ pub struct TrainConfig {
     pub out_dir: String,
     pub load_checkpoint: Option<String>,
     pub lambda: f32,
+    pub grad_clip: f32,
+    pub normloss: String,
     pub threads: u8,
     pub smoke: bool,
 }
