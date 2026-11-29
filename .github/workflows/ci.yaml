@@ -34,8 +34,8 @@ jobs:
       - name: Check formatting (cargo fmt -- --check)
         run: cargo fmt -- --check
 
-      - name: Run clippy with warnings denied (cargo clippy -- -D warnings)
-        run: cargo clippy -- -D warnings
+      - name: Run clippy with warnings denied (cargo clippy --all-targets --features mock-train -- -D warnings)
+        run: cargo clippy --all-targets --features mock-train -- -D warnings
 
       - name: Run all tests (cargo test)
         run: cargo test
