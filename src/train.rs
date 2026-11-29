@@ -479,7 +479,28 @@ pub fn run_train(cfg: TrainConfig) -> Result<()> {
         &mut optimiser,
         schedule,
         dataloader,
-        |_, _, _| {},
+        |optimiser, step, error| {
+            if step.total_batches().is_multiple_of(128) {
+                let guard = optimiser.cpu_weights().unwrap();
+                let mut sum = 0.0f64;
+                let mut n = 0usize;
+                for (name, stv) in guard.iter() {
+                    if name == "ft_wt" {
+                        if let bullet_compiler::tensor::TValue::F32(v) = &stv.values {
+                            sum = v.iter().take(200_000).map(|x| *x as f64).sum();
+                            n = v.len();
+                        }
+                    }
+                }
+                println!(
+                    "DBG batch {} loss {:.6} ft_wt_sum {:.6} ({} elems)",
+                    step.total_batches(),
+                    error,
+                    sum,
+                    n
+                );
+            }
+        },
         |optimiser, step| {
             let superbatch = step.superbatch();
             if superbatch % save_rate == 0 || superbatch == step.final_superbatch() {
