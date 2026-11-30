@@ -17,8 +17,9 @@ use std::sync::Arc;
 use crate::cli::TrainConfig;
 use crate::features::EmberCombinedFeatures;
 use crate::model::{
-    CLIP_L1_WEIGHT, CLIP_L2_WEIGHT, CLIP_OUT_WEIGHT, HALFKA_DIMS, L2, MAX_ACTIVE_HALFKA,
-    MAX_ACTIVE_THREATS, NUM_BUCKETS, THREAT_DIMS, build_model, init_weights, saved_formats,
+    CLIP_FT_BIAS, CLIP_FT_WEIGHT, CLIP_FT_WEIGHT_I16, CLIP_L1_WEIGHT, CLIP_L2_WEIGHT,
+    CLIP_OUT_WEIGHT, HALFKA_DIMS, L2, MAX_ACTIVE_HALFKA, MAX_ACTIVE_THREATS, NUM_BUCKETS,
+    THREAT_DIMS, build_model, init_weights, saved_formats,
 };
 use crate::position::{BinpackReader, EmberPosition};
 
@@ -437,10 +438,34 @@ pub fn run_train(cfg: TrainConfig) -> Result<()> {
 
     let normloss_on = cfg.normloss != "off";
     let set_clip_ranges = |optimiser: &mut EmberOptimiser| {
-        let clipped: [(&str, f32, f32, usize, usize, bool, usize); 3] = [
+        let clipped: [(&str, f32, f32, usize, usize, bool, usize); 11] = [
+            (
+                "ft_wt",
+                -CLIP_FT_WEIGHT,
+                CLIP_FT_WEIGHT,
+                1032,
+                60720,
+                false,
+                1032,
+            ),
+            ("ft_b", -CLIP_FT_BIAS, CLIP_FT_BIAS, 1032, 1, false, 1032),
+            (
+                "ft_wh",
+                -CLIP_FT_WEIGHT_I16,
+                CLIP_FT_WEIGHT_I16,
+                1032,
+                22528,
+                false,
+                1032,
+            ),
+            ("ft_wt_psqt", -1000.0, 1000.0, 8, 60720, false, 8),
+            ("ft_wh_psqt", -1000.0, 1000.0, 8, 22528, false, 8),
             ("l1w", -CLIP_L1_WEIGHT, CLIP_L1_WEIGHT, 256, 256, true, 1024),
+            ("l1b", -100.0, 100.0, 32, 8, false, 32),
             ("l2w", -CLIP_L2_WEIGHT, CLIP_L2_WEIGHT, 256, 256, true, 64),
+            ("l2b", -100.0, 100.0, 32, 8, false, 32),
             ("outw", -CLIP_OUT_WEIGHT, CLIP_OUT_WEIGHT, 8, 8, true, 128),
+            ("outb", -100.0, 100.0, 1, 8, false, 1),
         ];
         for (name, min, max, divisor, scopes, by_row, elems) in clipped {
             let (scopes, elems) = if normloss_on { (scopes, elems) } else { (0, 0) };
