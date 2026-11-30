@@ -196,11 +196,6 @@ pub fn build_model() -> EmberModel {
     let (stm_w_lo, stm_w_hi, stm_psqt) = stm;
     let (ntm_w_lo, ntm_w_hi, ntm_psqt) = ntm;
 
-    let stm_w_lo = stm_w_lo.faux_quantise(256.0, false);
-    let stm_w_hi = stm_w_hi.faux_quantise(256.0, false);
-    let ntm_w_lo = ntm_w_lo.faux_quantise(256.0, false);
-    let ntm_w_hi = ntm_w_hi.faux_quantise(256.0, false);
-
     let us_b = us.broadcast_across_rows(512);
     let them_b = (1.0 - us).broadcast_across_rows(512);
     let stm_lo = (us_b * stm_w_lo + them_b * ntm_w_lo)
