@@ -26,11 +26,8 @@ pub enum Commands {
         #[arg(long, default_value_t = 8.75e-4)]
         lr: f32,
 
-        #[arg(long, default_value_t = 0.992)]
+        #[arg(long, default_value_t = 0.0)]
         lr_gamma: f32,
-
-        #[arg(long)]
-        final_lr: Option<f32>,
 
         #[arg(long, default_value_t = 10)]
         superbatches: usize,
@@ -55,9 +52,6 @@ pub enum Commands {
 
         #[arg(long, default_value_t = 2.0)]
         grad_clip: f32,
-
-        #[arg(long, default_value_t = 2000)]
-        warmup_batches: usize,
 
         #[arg(long, default_value_t = 0)]
         overfit_steps: usize,
@@ -93,7 +87,6 @@ pub fn run(cli: Cli) -> Result<()> {
             batch_size,
             lr,
             lr_gamma,
-            final_lr,
             superbatches,
             start_superbatch,
             batches_per_superbatch,
@@ -103,7 +96,6 @@ pub fn run(cli: Cli) -> Result<()> {
             lambda,
             grad_clip,
             normloss,
-            warmup_batches,
             overfit_steps,
             threads,
             smoke,
@@ -113,7 +105,6 @@ pub fn run(cli: Cli) -> Result<()> {
                 batch_size,
                 lr,
                 lr_gamma,
-                final_lr: final_lr.unwrap_or(lr * 0.3f32.powi(5)),
                 superbatches,
                 start_superbatch,
                 batches_per_superbatch,
@@ -123,7 +114,6 @@ pub fn run(cli: Cli) -> Result<()> {
                 lambda,
                 grad_clip,
                 normloss,
-                warmup_batches,
                 overfit_steps,
                 threads,
                 smoke,
@@ -145,7 +135,6 @@ pub struct TrainConfig {
     pub batch_size: usize,
     pub lr: f32,
     pub lr_gamma: f32,
-    pub final_lr: f32,
     pub superbatches: usize,
     pub start_superbatch: usize,
     pub batches_per_superbatch: usize,
@@ -155,7 +144,6 @@ pub struct TrainConfig {
     pub lambda: f32,
     pub grad_clip: f32,
     pub normloss: String,
-    pub warmup_batches: usize,
     pub overfit_steps: usize,
     pub threads: u8,
     pub smoke: bool,

@@ -500,25 +500,24 @@ pub fn run_train(cfg: TrainConfig) -> Result<()> {
     };
 
     let initial_lr = cfg.lr;
-    let final_lr = cfg.final_lr;
     let lr_gamma = cfg.lr_gamma;
-    let warmup_batches = cfg.warmup_batches;
     let lr_schedule: Box<dyn Fn(Step) -> f32> = if lr_gamma > 0.0 {
-        Box::new(move |step: Step| {
-            let base = initial_lr * lr_gamma.powi((step.superbatch() - 1) as i32);
-            let warm = ((step.total_batches() + 1) as f32 / warmup_batches as f32).min(1.0);
-            base * warm
-        })
+        Box::new(move |step: Step| initial_lr * lr_gamma.powi((step.superbatch() - 1) as i32))
     } else {
+        let total = (cfg.superbatches * cfg.batches_per_superbatch) as f32;
+        let warm_end = total * 0.2;
+        let start_lr = initial_lr / 25.0;
+        let end_lr = start_lr / 50.0;
+        let anneal = |a: f32, b: f32, pct: f32| {
+            a + (b - a) * 0.5 * (1.0 + (std::f32::consts::PI * pct).cos())
+        };
         Box::new(move |step: Step| {
-            let base = if end_superbatch <= 1 {
-                initial_lr
+            let n = step.total_batches() as f32;
+            if n <= warm_end {
+                anneal(start_lr, initial_lr, n / warm_end)
             } else {
-                let t = (step.superbatch() - 1) as f32 / (end_superbatch - 1) as f32;
-                final_lr + (initial_lr - final_lr) * 0.5 * (1.0 + (std::f32::consts::PI * t).cos())
-            };
-            let warm = ((step.total_batches() + 1) as f32 / warmup_batches as f32).min(1.0);
-            base * warm
+                anneal(initial_lr, end_lr, (n - warm_end) / (total - warm_end))
+            }
         })
     };
 
