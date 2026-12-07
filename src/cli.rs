@@ -17,8 +17,8 @@ pub struct Cli {
 #[derive(Subcommand)]
 pub enum Commands {
     Train {
-        #[arg(value_name = "DATA")]
-        data: PathBuf,
+        #[arg(long = "data", value_name = "DATA", action = clap::ArgAction::Append)]
+        data: Vec<PathBuf>,
 
         #[arg(long, default_value_t = 16384)]
         batch_size: usize,
@@ -93,7 +93,7 @@ pub fn run(cli: Cli) -> Result<()> {
             smoke,
         } => {
             let cfg = TrainConfig {
-                data: data.to_string_lossy().into_owned(),
+                data: data.iter().map(|p| p.to_string_lossy().into_owned()).collect(),
                 batch_size,
                 lr,
                 lr_gamma,
@@ -121,7 +121,7 @@ pub fn run(cli: Cli) -> Result<()> {
 
 #[derive(Clone, Debug)]
 pub struct TrainConfig {
-    pub data: String,
+    pub data: Vec<String>,
     pub batch_size: usize,
     pub lr: f32,
     pub lr_gamma: f32,

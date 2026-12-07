@@ -288,7 +288,8 @@ fn make_loader(
     );
 
     let buffer_mb = 512;
-    let reader = BinpackReader::new(&cfg.data, buffer_mb, threads as usize, make_train_filter());
+    let paths: Vec<&str> = cfg.data.iter().map(|s| s.as_str()).collect();
+    let reader = BinpackReader::new_concat_multiple(&paths, buffer_mb, threads as usize, make_train_filter());
     ReadMapLoader::new(reader, mapper, threads)
 }
 
