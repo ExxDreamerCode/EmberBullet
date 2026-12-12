@@ -143,6 +143,12 @@ fn hash_entry(entry: &TrainingDataEntry) -> u64 {
         .wrapping_add(entry.pos.occupied().bits());
     h = h.wrapping_add(entry.ply as u64);
     h = h.wrapping_add(entry.score as u64);
+
+    h ^= h >> 33;
+    h = h.wrapping_mul(0xFF51_AE7D_7163);
+    h ^= h >> 33;
+    h = h.wrapping_mul(0xC4CE_B9FE_1A82_EC53);
+    h ^= h >> 33;
     h
 }
 
@@ -178,6 +184,10 @@ fn make_train_filter() -> impl Fn(&TrainingDataEntry) -> bool + Send + Sync + 's
         let ply = entry.ply as f32;
         let pc = entry.pos.occupied().bits().count_ones() as f32;
 
+        let h = hash_entry(entry);
+        let r1 = h % 10_000;
+        let r2 = (h >> 16) % 10_000;
+        let r3 = (h >> 32) % 10_000;
         if cfg.early_fen_skipping >= 0 && entry.ply <= cfg.early_fen_skipping as u16 {
             return false;
         }
@@ -191,11 +201,8 @@ fn make_train_filter() -> impl Fn(&TrainingDataEntry) -> bool + Send + Sync + 's
                 (cfg.ply_x5, cfg.ply_y5),
             ];
             let keep_prob = spline(ply, &ply_points);
-            if keep_prob < 1.0 {
-                let h = hash_entry(entry);
-                if (h % 10_000) >= ((1.0 - keep_prob) * 10_000.0) as u64 {
-                    return false;
-                }
+            if keep_prob < 1.0 && r1 >= (keep_prob * 10_000.0) as u64 {
+                return false;
             }
         }
 
@@ -207,22 +214,16 @@ fn make_train_filter() -> impl Fn(&TrainingDataEntry) -> bool + Send + Sync + 's
             (32.0, cfg.pc_y4),
         ];
         let keep_prob = spline(pc, &pc_points);
-        if keep_prob < 1.0 {
-            let h = hash_entry(entry);
-            if (h % 10_000) >= (keep_prob * 10_000.0) as u64 {
-                return false;
-            }
+        if keep_prob < 1.0 && r2 >= (keep_prob * 10_000.0) as u64 {
+            return false;
         }
 
         if cfg.wld_filtered {
             let score = entry.score as f32;
             let result = entry.result as f32;
             let keep_prob = wld_keep_probability(ply, score, result);
-            if keep_prob < 1.0 {
-                let h = hash_entry(entry);
-                if (h % 10_000) >= (keep_prob * 10_000.0) as u64 {
-                    return false;
-                }
+            if keep_prob < 1.0 && r3 >= (keep_prob * 10_000.0) as u64 {
+                return false;
             }
         }
 
@@ -236,11 +237,8 @@ fn make_train_filter() -> impl Fn(&TrainingDataEntry) -> bool + Send + Sync + 's
             return false;
         }
 
-        if cfg.random_fen_skipping > 0 {
-            let h = hash_entry(entry);
-            if h.is_multiple_of(cfg.random_fen_skipping as u64) {
-                return false;
-            }
+        if cfg.random_fen_skipping > 0 && h.is_multiple_of(cfg.random_fen_skipping as u64) {
+            return false;
         }
 
         true
