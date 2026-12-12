@@ -140,37 +140,41 @@ impl DataReader<EmberPosition> for BinpackReader {
         let (reader_msg_sender, reader_msg_receiver) = mpsc::sync_channel::<bool>(1);
 
         thread::spawn(move || {
-            'dataloading: loop {
-                for file_path in &file_paths {
-                    let file = match File::open(file_path.as_str()) {
-                        Ok(f) => f,
-                        Err(_) => panic!("binpack file must exist: {file_path}"),
-                    };
-                    let mut reader = BufReader::new(file);
-                    let mut games = Vec::new();
-                    let mut chunk = Vec::new();
+            let mut readers: Vec<BufReader<File>> = Vec::with_capacity(file_paths.len());
+            for file_path in &file_paths {
+                let file = match File::open(file_path.as_str()) {
+                    Ok(f) => f,
+                    Err(_) => panic!("binpack file must exist: {file_path}"),
+                };
+                readers.push(BufReader::new(file));
+            }
 
-                    while read_chunk_into(&mut reader, &mut chunk).unwrap_or(false) {
+            let mut games = Vec::new();
+
+            'dataloading: loop {
+                let mut any_read = false;
+                for reader in &mut readers {
+                    let mut chunk = Vec::new();
+                    if read_chunk_into(reader, &mut chunk).unwrap_or(false) {
+                        any_read = true;
                         games.push(std::mem::take(&mut chunk));
 
-                        if games.len() == reader_buffer_size {
-                            if reader_msg_receiver.try_recv().unwrap_or(false)
-                                || reader_sender.send(games).is_err()
-                            {
-                                break 'dataloading;
-                            }
-
-                            games = Vec::new();
+                        if games.len() == reader_buffer_size
+                            && (reader_msg_receiver.try_recv().unwrap_or(false)
+                                || reader_sender.send(std::mem::take(&mut games)).is_err())
+                        {
+                            break 'dataloading;
                         }
                     }
-
-                    if !games.is_empty()
-                        && (reader_msg_receiver.try_recv().unwrap_or(false)
-                            || reader_sender.send(games).is_err())
-                    {
-                        break 'dataloading;
-                    }
                 }
+
+                if !any_read {
+                    break;
+                }
+            }
+
+            if !games.is_empty() {
+                let _ = reader_sender.send(games);
             }
         });
 
@@ -209,8 +213,14 @@ impl DataReader<EmberPosition> for BinpackReader {
                     if shuffle_buffer.len() == buffer_size {
                         shuffle(&mut shuffle_buffer);
 
-                        if buffer_msg_receiver.try_recv().unwrap_or(false)
-                            || buffer_sender.send(shuffle_buffer).is_err()
+                        if buffer_msg_receiver.try_recv().unwrap_or(false) {
+                            converted_msg_sender.send(true).unwrap();
+                            break 'dataloading;
+                        }
+
+                        if buffer_sender
+                            .send(std::mem::take(&mut shuffle_buffer))
+                            .is_err()
                         {
                             converted_msg_sender.send(true).unwrap();
                             break 'dataloading;
@@ -219,6 +229,11 @@ impl DataReader<EmberPosition> for BinpackReader {
                         shuffle_buffer = Vec::with_capacity(buffer_size);
                     }
                 }
+            }
+
+            if !shuffle_buffer.is_empty() {
+                shuffle(&mut shuffle_buffer);
+                let _ = buffer_sender.send(shuffle_buffer);
             }
         });
 

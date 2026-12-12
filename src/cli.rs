@@ -93,7 +93,10 @@ pub fn run(cli: Cli) -> Result<()> {
             smoke,
         } => {
             let cfg = TrainConfig {
-                data: data.iter().map(|p| p.to_string_lossy().into_owned()).collect(),
+                data: data
+                    .iter()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .collect(),
                 batch_size,
                 lr,
                 lr_gamma,
