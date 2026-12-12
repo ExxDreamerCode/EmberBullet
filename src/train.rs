@@ -83,6 +83,8 @@ pub struct DataSkipConfig {
     pub ply_y3: f32,
     pub ply_x4: f32,
     pub ply_y4: f32,
+    pub ply_x5: f32,
+    pub ply_y5: f32,
 }
 
 impl DataSkipConfig {
@@ -107,6 +109,8 @@ impl DataSkipConfig {
             ply_y3: 0.25,
             ply_x4: 18.0,
             ply_y4: 0.75,
+            ply_x5: 20.0,
+            ply_y5: 1.0,
         }
     }
 }
@@ -142,6 +146,28 @@ fn hash_entry(entry: &TrainingDataEntry) -> u64 {
     h
 }
 
+fn wld_keep_probability(ply: f32, score: f32, result: f32) -> f32 {
+    let m = (240f32.min(ply)) / 64.0;
+
+    let a = 150.0f32 - 46.0f32 * m + 14.0f32 * m * m;
+    let b = (48.0f32 - 24.0f32 * m + 8.0f32 * m * m) * 1.5;
+
+    let x = (score * 0.5f32).clamp(-2000.0, 2000.0);
+
+    let w = 1.0 / (1.0 + ((a - x) / b).exp());
+    let l = 1.0 / (1.0 + ((a + x) / b).exp());
+    let d = 1.0 - w - l;
+
+    let prob = if result > 0.0 {
+        w
+    } else if result < 0.0 {
+        l
+    } else {
+        d
+    };
+    prob.clamp(0.0, 1.0)
+}
+
 fn make_train_filter() -> impl Fn(&TrainingDataEntry) -> bool + Send + Sync + 'static {
     let cfg = DataSkipConfig::defaults();
     move |entry: &TrainingDataEntry| {
@@ -156,18 +182,18 @@ fn make_train_filter() -> impl Fn(&TrainingDataEntry) -> bool + Send + Sync + 's
             return false;
         }
 
-        if cfg.soft_early_fen_skipping > 0 {
+        if cfg.soft_early_fen_skipping > 0 && entry.ply < cfg.soft_early_fen_skipping as u16 {
             let ply_points = [
                 (cfg.ply_x1, cfg.ply_y1),
                 (cfg.ply_x2, cfg.ply_y2),
                 (cfg.ply_x3, cfg.ply_y3),
                 (cfg.ply_x4, cfg.ply_y4),
+                (cfg.ply_x5, cfg.ply_y5),
             ];
-            let prob = spline(ply, &ply_points);
-            let threshold = prob * (cfg.soft_early_fen_skipping as f32 / 100.0);
-            if threshold > 0.0 {
+            let keep_prob = spline(ply, &ply_points);
+            if keep_prob < 1.0 {
                 let h = hash_entry(entry);
-                if (h % 10_000) < (threshold * 10_000.0) as u64 {
+                if (h % 10_000) >= ((1.0 - keep_prob) * 10_000.0) as u64 {
                     return false;
                 }
             }
@@ -191,17 +217,28 @@ fn make_train_filter() -> impl Fn(&TrainingDataEntry) -> bool + Send + Sync + 's
         if cfg.wld_filtered {
             let score = entry.score as f32;
             let result = entry.result as f32;
-            if score > 400.0 && result < 0.33 {
-                return false;
+            let keep_prob = wld_keep_probability(ply, score, result);
+            if keep_prob < 1.0 {
+                let h = hash_entry(entry);
+                if (h % 10_000) >= (keep_prob * 10_000.0) as u64 {
+                    return false;
+                }
             }
-            if score < -400.0 && result > 0.67 {
-                return false;
-            }
+        }
+
+        let to = entry.mv.to();
+        let is_capture = to != sfbinpack::chess::coords::Square::NONE
+            && entry.mv.mtype() != sfbinpack::chess::r#move::MoveType::Castle
+            && (entry.pos.piece_at(to) != sfbinpack::chess::piece::Piece::none()
+                || entry.mv.mtype() == sfbinpack::chess::r#move::MoveType::EnPassant);
+        let is_check = entry.pos.is_checked(entry.pos.side_to_move());
+        if is_capture || is_check {
+            return false;
         }
 
         if cfg.random_fen_skipping > 0 {
             let h = hash_entry(entry);
-            if h % cfg.random_fen_skipping as u64 == 0 {
+            if h.is_multiple_of(cfg.random_fen_skipping as u64) {
                 return false;
             }
         }
@@ -289,7 +326,12 @@ fn make_loader(
 
     let buffer_mb = 512;
     let paths: Vec<&str> = cfg.data.iter().map(|s| s.as_str()).collect();
-    let reader = BinpackReader::new_concat_multiple(&paths, buffer_mb, threads as usize, make_train_filter());
+    let reader = BinpackReader::new_concat_multiple(
+        &paths,
+        buffer_mb,
+        threads as usize,
+        make_train_filter(),
+    );
     ReadMapLoader::new(reader, mapper, threads)
 }
 
