@@ -9,6 +9,7 @@ use bullet_trainer::optimiser::{
 use bullet_trainer::reader::ReadMapLoader;
 use bullet_trainer::run::{Step, TrainingSchedule, TrainingSteps, train};
 use sfbinpack::TrainingDataEntry;
+use std::sync::Mutex;
 
 use crate::cli::TrainConfig;
 use crate::features::EmberCombinedFeatures;
@@ -69,7 +70,6 @@ pub struct DataSkipConfig {
     pub random_fen_skipping: u32,
     pub early_fen_skipping: i32,
     pub soft_early_fen_skipping: i32,
-    pub simple_eval_skipping: i32,
     pub pc_y0: f32,
     pub pc_y1: f32,
     pub pc_y2: f32,
@@ -95,7 +95,6 @@ impl DataSkipConfig {
             random_fen_skipping: 0,
             early_fen_skipping: -1,
             soft_early_fen_skipping: 20,
-            simple_eval_skipping: -1,
             pc_y0: 0.0,
             pc_y1: 0.4,
             pc_y2: 1.0,
@@ -265,6 +264,11 @@ fn make_loader(
 
     let features = EmberCombinedFeatures::new();
 
+    let t_stm_idx = Mutex::new(Vec::with_capacity(MAX_ACTIVE_THREATS));
+    let t_ntm_idx = Mutex::new(Vec::with_capacity(MAX_ACTIVE_THREATS));
+    let h_stm_idx = Mutex::new(Vec::with_capacity(MAX_ACTIVE_HALFKA));
+    let h_ntm_idx = Mutex::new(Vec::with_capacity(MAX_ACTIVE_HALFKA));
+
     let mapper = ModelInputsMapper::build(
         &inputs,
         move |pos: &EmberPosition,
@@ -281,22 +285,22 @@ fn make_loader(
             h_stm.fill(-1);
             h_ntm.fill(-1);
 
-            let mut t_stm_idx = Vec::with_capacity(MAX_ACTIVE_THREATS);
-            let mut t_ntm_idx = Vec::with_capacity(MAX_ACTIVE_THREATS);
-            let mut h_stm_idx = Vec::with_capacity(MAX_ACTIVE_HALFKA);
-            let mut h_ntm_idx = Vec::with_capacity(MAX_ACTIVE_HALFKA);
+            t_stm_idx.lock().unwrap().clear();
+            t_ntm_idx.lock().unwrap().clear();
+            h_stm_idx.lock().unwrap().clear();
+            h_ntm_idx.lock().unwrap().clear();
             features.collect(
                 pos,
-                &mut t_stm_idx,
-                &mut t_ntm_idx,
-                &mut h_stm_idx,
-                &mut h_ntm_idx,
+                &mut t_stm_idx.lock().unwrap(),
+                &mut t_ntm_idx.lock().unwrap(),
+                &mut h_stm_idx.lock().unwrap(),
+                &mut h_ntm_idx.lock().unwrap(),
             );
             ensure_nnz(
-                t_stm_idx.len(),
-                t_ntm_idx.len(),
-                h_stm_idx.len(),
-                h_ntm_idx.len(),
+                t_stm_idx.lock().unwrap().len(),
+                t_ntm_idx.lock().unwrap().len(),
+                h_stm_idx.lock().unwrap().len(),
+                h_ntm_idx.lock().unwrap().len(),
             );
 
             for (buf, idx) in [
@@ -305,6 +309,7 @@ fn make_loader(
                 (h_stm, &h_stm_idx),
                 (h_ntm, &h_ntm_idx),
             ] {
+                let idx = idx.lock().unwrap();
                 for (dst, src) in buf.iter_mut().zip(idx.iter()) {
                     *dst = *src as i32;
                 }
