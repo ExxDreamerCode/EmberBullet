@@ -9,7 +9,7 @@ use bullet_trainer::optimiser::{
 use bullet_trainer::reader::ReadMapLoader;
 use bullet_trainer::run::{Step, TrainingSchedule, TrainingSteps, train};
 use sfbinpack::TrainingDataEntry;
-use std::sync::Mutex;
+use std::cell::RefCell;
 
 use crate::cli::TrainConfig;
 use crate::features::EmberCombinedFeatures;
@@ -244,6 +244,17 @@ fn make_train_filter() -> impl Fn(&TrainingDataEntry) -> bool + Send + Sync + 's
     }
 }
 
+type ScratchBufs = RefCell<(Vec<usize>, Vec<usize>, Vec<usize>, Vec<usize>)>;
+
+thread_local! {
+    static SCRATCH_BUFS: ScratchBufs = RefCell::new((
+        Vec::with_capacity(MAX_ACTIVE_THREATS),
+        Vec::with_capacity(MAX_ACTIVE_THREATS),
+        Vec::with_capacity(MAX_ACTIVE_HALFKA),
+        Vec::with_capacity(MAX_ACTIVE_HALFKA),
+    ));
+}
+
 fn make_loader(
     cfg: &TrainConfig,
     threads: u8,
@@ -264,11 +275,6 @@ fn make_loader(
 
     let features = EmberCombinedFeatures::new();
 
-    let t_stm_idx = Mutex::new(Vec::with_capacity(MAX_ACTIVE_THREATS));
-    let t_ntm_idx = Mutex::new(Vec::with_capacity(MAX_ACTIVE_THREATS));
-    let h_stm_idx = Mutex::new(Vec::with_capacity(MAX_ACTIVE_HALFKA));
-    let h_ntm_idx = Mutex::new(Vec::with_capacity(MAX_ACTIVE_HALFKA));
-
     let mapper = ModelInputsMapper::build(
         &inputs,
         move |pos: &EmberPosition,
@@ -285,35 +291,32 @@ fn make_loader(
             h_stm.fill(-1);
             h_ntm.fill(-1);
 
-            t_stm_idx.lock().unwrap().clear();
-            t_ntm_idx.lock().unwrap().clear();
-            h_stm_idx.lock().unwrap().clear();
-            h_ntm_idx.lock().unwrap().clear();
-            features.collect(
-                pos,
-                &mut t_stm_idx.lock().unwrap(),
-                &mut t_ntm_idx.lock().unwrap(),
-                &mut h_stm_idx.lock().unwrap(),
-                &mut h_ntm_idx.lock().unwrap(),
-            );
-            ensure_nnz(
-                t_stm_idx.lock().unwrap().len(),
-                t_ntm_idx.lock().unwrap().len(),
-                h_stm_idx.lock().unwrap().len(),
-                h_ntm_idx.lock().unwrap().len(),
-            );
+            SCRATCH_BUFS.with(|cell| {
+                let (t_stm_idx, t_ntm_idx, h_stm_idx, h_ntm_idx) = &mut *cell.borrow_mut();
+                t_stm_idx.clear();
+                t_ntm_idx.clear();
+                h_stm_idx.clear();
+                h_ntm_idx.clear();
 
-            for (buf, idx) in [
-                (t_stm, &t_stm_idx),
-                (t_ntm, &t_ntm_idx),
-                (h_stm, &h_stm_idx),
-                (h_ntm, &h_ntm_idx),
-            ] {
-                let idx = idx.lock().unwrap();
-                for (dst, src) in buf.iter_mut().zip(idx.iter()) {
-                    *dst = *src as i32;
+                features.collect(pos, t_stm_idx, t_ntm_idx, h_stm_idx, h_ntm_idx);
+                ensure_nnz(
+                    t_stm_idx.len(),
+                    t_ntm_idx.len(),
+                    h_stm_idx.len(),
+                    h_ntm_idx.len(),
+                );
+
+                for (buf, idx) in [
+                    (t_stm, t_stm_idx.as_slice()),
+                    (t_ntm, t_ntm_idx.as_slice()),
+                    (h_stm, h_stm_idx.as_slice()),
+                    (h_ntm, h_ntm_idx.as_slice()),
+                ] {
+                    for (dst, &src) in buf.iter_mut().zip(idx.iter()) {
+                        *dst = src as i32;
+                    }
                 }
-            }
+            });
 
             let bucket = output_bucket(pos.piece_count());
             buckets[0] = bucket as i32;
